@@ -1,7 +1,10 @@
 (() => {
   const app = document.getElementById("app");
-  const paths = Array.from({ length: 15 }, (_, index) =>
+  const gamePaths = Array.from({ length: 17 }, (_, index) =>
     "runtime/game-b64-" + String(index + 1).padStart(2, "0") + ".txt"
+  );
+  const cssPaths = Array.from({ length: 3 }, (_, index) =>
+    "runtime/styles-b64-" + String(index + 1).padStart(2, "0") + ".txt"
   );
 
   async function readText(path) {
@@ -10,34 +13,38 @@
     return response.text();
   }
 
-  async function decompressGzip(bytes) {
-    if (!("DecompressionStream" in window)) {
-      throw new Error("이 브라우저는 gzip 압축 해제를 지원하지 않아.");
+  function decodeBase64(parts, label) {
+    const encoded = parts.join("").replace(/\s/g, "");
+    if (!encoded || encoded.length % 4 !== 0) {
+      throw new Error(label + " 데이터가 완전히 전달되지 않았어. 새로고침해 줘.");
     }
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Response(stream).text();
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function decompressGzip(bytes, label) {
+    if (!("DecompressionStream" in window)) {
+      throw new Error("이 브라우저는 gzip 압축 해제를 지원하지 않아. 최신 Chrome이나 Edge를 사용해 줘.");
+    }
+    try {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return await new Response(stream).text();
+    } catch (error) {
+      throw new Error(label + " 압축 해제 실패: " + String(error && error.message || error));
+    }
   }
 
   async function load() {
     try {
-      const [parts, cssResponse] = await Promise.all([
-        Promise.all(paths.map(readText)),
-        fetch(new URL("runtime/styles.css.gz", document.baseURI), { cache: "no-store" })
+      const [gameParts, cssParts] = await Promise.all([
+        Promise.all(gamePaths.map(readText)),
+        Promise.all(cssPaths.map(readText))
       ]);
-      if (!cssResponse.ok) throw new Error("runtime/styles.css.gz 로딩 실패: HTTP " + cssResponse.status);
-
-      const encoded = parts.join("").replace(/\s/g, "");
-      if (!encoded || encoded.length % 4 !== 0) {
-        throw new Error("게임 데이터가 완전히 전달되지 않았어. 잠시 후 다시 새로고침해 줘.");
-      }
-
-      const binary = atob(encoded);
-      const gameBytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) gameBytes[i] = binary.charCodeAt(i);
-
       const [gameCode, styles] = await Promise.all([
-        decompressGzip(gameBytes),
-        decompressGzip(await cssResponse.arrayBuffer())
+        decompressGzip(decodeBase64(gameParts, "게임"), "게임"),
+        decompressGzip(decodeBase64(cssParts, "스타일"), "스타일")
       ]);
 
       const style = document.createElement("style");
